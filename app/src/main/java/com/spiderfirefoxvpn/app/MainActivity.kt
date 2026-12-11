@@ -7,6 +7,21 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -100,16 +115,7 @@ private fun SpiderApp() {
         Scaffold(
             containerColor = scheme.background,
             bottomBar = {
-                NavigationBar(containerColor = scheme.surface, modifier = Modifier.height(72.dp)) {
-                    listOf(
-                        Triple(Tab.Connect, "Connect", Icons.Default.Shield),
-                        Triple(Tab.Servers, "Servers", Icons.Default.Public),
-                        Triple(Tab.Stats, "Stats", Icons.Default.Leaderboard),
-                        Triple(Tab.Settings, "Settings", Icons.Default.Settings)
-                    ).forEach { (dest, label, icon) ->
-                        NavigationBarItem(tab == dest, { tab = dest }, icon = { Icon(icon, label) }, label = { Text(label, fontSize = 10.sp) })
-                    }
-                }
+                AnimatedBottomBar(tab = tab, onSelect = { tab = it })
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -207,10 +213,34 @@ private fun ConnectPage(
                         ConnectionState.Error -> "Connection unavailable"
                     }, fontWeight = FontWeight.SemiBold)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(205.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                            IconButton(onClick = onConnect, modifier = Modifier.size(110.dp)) {
-                                if (state == ConnectionState.Connecting) CircularProgressIndicator(Modifier.size(54.dp))
-                                else Icon(Icons.Default.PowerSettingsNew, "Connect", modifier = Modifier.size(62.dp), tint = MaterialTheme.colorScheme.primary)
+                        val waveTransition = rememberInfiniteTransition(label = "connect-wave")
+                        val movingWave by waveTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = (Math.PI * 2.0).toFloat(),
+                            animationSpec = infiniteRepeatable(animation = tween(2200, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
+                            label = "wave-phase"
+                        )
+                        val wavePhase = if (state == ConnectionState.Connecting || state == ConnectionState.Connected) movingWave else 0f
+                        Box(
+                            Modifier.size(205.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.size(168.dp)
+                                    .clip(WavyBlobShape(wavePhase))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable(onClick = onConnect),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (state == ConnectionState.Connecting) {
+                                    CircularProgressIndicator(Modifier.size(54.dp), color = MaterialTheme.colorScheme.onPrimary)
+                                } else {
+                                    Icon(
+                                        Icons.Default.PowerSettingsNew, "Connect",
+                                        modifier = Modifier.size(62.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(18.dp))
@@ -227,8 +257,8 @@ private fun ConnectPage(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InfoCard("Download", "Unavailable", Modifier.weight(1f))
-                InfoCard("Upload", "Unavailable", Modifier.weight(1f))
+                InfoCard("Download", "Unavailable", Icons.Default.ArrowDownward, Modifier.weight(1f))
+                InfoCard("Upload", "Unavailable", Icons.Default.ArrowUpward, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             Surface(Modifier.fillMaxWidth().clickable { onServers() }, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
@@ -239,7 +269,12 @@ private fun ConnectPage(
                         Text(server.country, fontWeight = FontWeight.SemiBold)
                         Text(server.city + " · sample ping " + server.ping + " ms", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f))
                     }
-                    Icon(Icons.Default.ChevronRight, null)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(25.dp))
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -248,11 +283,21 @@ private fun ConnectPage(
 }
 
 @Composable
-private fun InfoCard(title: String, value: String, modifier: Modifier) {
+private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
     Surface(modifier, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), fontSize = 11.sp)
-            Text(value, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), fontSize = 11.sp)
+                Text(value, fontWeight = FontWeight.SemiBold)
+                Text("Live traffic unavailable", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f), fontSize = 9.sp)
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
@@ -418,4 +463,76 @@ private fun LinkRow(title: String, subtitle: String, url: String, onClick: (Stri
 private fun openLink(context: Context, url: String) {
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     catch (_: Exception) { android.widget.Toast.makeText(context, "No app available to open this link.", android.widget.Toast.LENGTH_SHORT).show() }
+}
+ 
+@Composable
+private fun AnimatedBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    val items = listOf(
+        Triple(Tab.Connect, "Connect", Icons.Default.Shield),
+        Triple(Tab.Servers, "Servers", Icons.Default.Public),
+        Triple(Tab.Stats, "Stats", Icons.Default.Leaderboard),
+        Triple(Tab.Settings, "Settings", Icons.Default.Settings)
+    )
+    val selectedIndex = items.indexOfFirst { it.first == tab }.coerceAtLeast(0)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(64.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(40.dp),
+        shadowElevation = 2.dp
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
+            val itemWidth = maxWidth / items.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = itemWidth * selectedIndex,
+                animationSpec = tween(durationMillis = 430, easing = FastOutSlowInEasing),
+                label = "nav-indicator-position"
+            )
+            Box(
+                Modifier.offset(x = indicatorOffset).width(itemWidth).fillMaxHeight()
+                    .clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.primary)
+            )
+            Row(Modifier.fillMaxSize()) {
+                items.forEach { (destination, label, icon) ->
+                    val selected = tab == destination
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .clip(RoundedCornerShape(32.dp))
+                            .clickable { onSelect(destination) }
+                            .padding(horizontal = 5.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            icon, contentDescription = label,
+                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                        if (selected) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class WavyBlobShape(private val phase: Float) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: androidx.compose.ui.unit.Density): Outline {
+        val path = Path()
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val baseRadius = minOf(size.width, size.height) * 0.48f
+        val steps = 180
+        for (i in 0..steps) {
+            val angle = (2.0 * Math.PI * i / steps).toFloat()
+            val radius = baseRadius * (1f + 0.055f * sin(12f * angle + phase))
+            val x = centerX + radius * cos(angle)
+            val y = centerY + radius * sin(angle)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
 }
