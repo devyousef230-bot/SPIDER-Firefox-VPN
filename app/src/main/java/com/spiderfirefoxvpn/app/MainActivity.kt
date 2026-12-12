@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.util.UUID
 
 private val Mint = Color(0xFFA9DCD5)
 private val DarkBg = Color(0xFF171918)
@@ -72,6 +75,11 @@ private fun SpiderApp() {
     var connection by remember { mutableStateOf(ConnectionState.Disconnected) }
     var selectedServer by remember { mutableStateOf("Germany") }
     var selectedType by remember { mutableStateOf(prefs.getString("connection_type", "Auto") ?: "Auto") }
+    val installationId = remember {
+        prefs.getString("installation_id", null) ?: UUID.randomUUID().toString().replace("-", "").take(16).uppercase().also {
+            prefs.edit().putString("installation_id", it).apply()
+        }
+    }
     var typeDialog by remember { mutableStateOf(false) }
     var bypassIr by remember { mutableStateOf(prefs.getBoolean("bypass_ir", false)) }
     var scanner by remember { mutableStateOf(prefs.getBoolean("scanner", false)) }
@@ -95,6 +103,10 @@ private fun SpiderApp() {
         Server("United Kingdom", "London", "🇬🇧", 83)
     ) }
 
+    LaunchedEffect(selectedType) {
+        if (selectedType != "Custom" && tab == Tab.Servers) tab = Tab.Settings
+    }
+
     LaunchedEffect(connection) {
         if (connection == ConnectionState.Connecting) {
             delay(700)
@@ -115,7 +127,7 @@ private fun SpiderApp() {
         Scaffold(
             containerColor = scheme.background,
             bottomBar = {
-                AnimatedBottomBar(tab = tab, onSelect = { tab = it })
+                AnimatedBottomBar(tab = tab, showServers = selectedType == "Custom", onSelect = { tab = it })
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -148,7 +160,8 @@ private fun SpiderApp() {
                         connectOnLaunch, { connectOnLaunch = it; prefs.edit().putBoolean("connect_on_launch", it).apply() },
                         sni, { sni = it }, sniEntries, ip, { ip = it }, ipEntries,
                         email, { email = it }, password, { password = it },
-                        accountMessage, { accountMessage = it }
+                        accountMessage, { accountMessage = it },
+                        installationId
                     )
                 }
             }
@@ -160,7 +173,7 @@ private fun SpiderApp() {
                 title = { Text("Connection Type") },
                 text = {
                     Column {
-                        listOf("Tor", "Opera", "VeePN", "Aether", "Psiphon", "Firefox", "Auto").forEach { type ->
+                        listOf("Tor", "Opera", "VeePN", "Aether", "Psiphon", "Firefox", "Auto", "Custom", "MITM").forEach { type ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                     .clickable {
@@ -222,16 +235,12 @@ private fun ConnectPage(
                         )
                         val wavePhase = if (state == ConnectionState.Connecting || state == ConnectionState.Connected) movingWave else 0f
                         Box(
-                            Modifier.size(205.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background),
+                            Modifier.size(205.dp)
+                                .clip(WavyBlobShape(wavePhase))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .clickable(onClick = onConnect),
                             contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                Modifier.size(168.dp)
-                                    .clip(WavyBlobShape(wavePhase))
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .clickable(onClick = onConnect),
-                                contentAlignment = Alignment.Center
-                            ) {
                                 if (state == ConnectionState.Connecting) {
                                     CircularProgressIndicator(Modifier.size(54.dp), color = MaterialTheme.colorScheme.onPrimary)
                                 } else {
@@ -284,16 +293,12 @@ private fun ConnectPage(
 
 @Composable
 private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f), fontSize = 11.sp)
-                Text(value, fontWeight = FontWeight.SemiBold)
-                Text("Live traffic unavailable", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f), fontSize = 9.sp)
+                Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("— B/s", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text("Traffic unavailable", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f), fontSize = 9.sp, maxLines = 1)
             }
             Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
@@ -358,7 +363,8 @@ private fun SettingsPage(
     launch: Boolean, setLaunch: (Boolean) -> Unit, sni: String, setSni: (String) -> Unit,
     sniEntries: MutableList<String>, ip: String, setIp: (String) -> Unit, ipEntries: MutableList<String>,
     email: String, setEmail: (String) -> Unit, password: String, setPassword: (String) -> Unit,
-    accountMessage: String, setAccountMessage: (String) -> Unit
+    accountMessage: String, setAccountMessage: (String) -> Unit,
+    installationId: String
 ) {
     val context = LocalContext.current
     val panel = MaterialTheme.colorScheme.surface
@@ -367,12 +373,14 @@ private fun SettingsPage(
         Header("Settings")
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             item {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 SectionTitle("CONNECTION")
                 Surface(Modifier.fillMaxWidth().clickable { openType() }, color = panel, shape = RoundedCornerShape(15.dp)) {
                     Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text("Type", fontWeight = FontWeight.SemiBold); Text(type, color = muted, fontSize = 12.sp) }
                         Icon(Icons.Default.ExpandMore, null)
                     }
+                }
                 }
             }
             if (type == "Aether") item {
@@ -412,19 +420,58 @@ private fun SettingsPage(
                 }
             }
             item {
-                SectionTitle("GENERAL")
-                ToggleRow("Bypass .ir site", "Preference only; routing rules are not implemented.", bypass, setBypass)
-                ToggleRow("Turn on scanner", "Scanner engine is not integrated.", scanner, setScanner)
-                ToggleRow("Connect on launch", "Saved preference; auto-connect is not active.", launch, setLaunch)
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionTitle("GENERAL")
+                    ToggleRow("Bypass .ir site", "Preference only; routing rules are not implemented.", bypass, setBypass)
+                    ToggleRow("Turn on scanner", "Scanner engine is not integrated.", scanner, setScanner)
+                    ToggleRow("Connect on launch", "Saved preference; auto-connect is not active.", launch, setLaunch)
+                }
             }
             item {
-                SectionTitle("LINKS")
-                LinkRow("Telegram channel", "https://t.me/SPiDER_VPN1", "https://t.me/SPiDER_VPN1") { openLink(context, it) }
-                LinkRow("GitHub project", "https://github.com/amirh00sain/x-vpn", "https://github.com/amirh00sain/x-vpn") { openLink(context, it) }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("LINKS")
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(Modifier.size(52.dp).clickable { openLink(context, "https://t.me/SPiDER_VPN1") }, color = panel, shape = CircleShape) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+                            }
+                        }
+                        Surface(Modifier.size(52.dp).clickable { openLink(context, "https://github.com/amirh00sain/x-vpn") }, color = panel, shape = CircleShape) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Code, contentDescription = "GitHub", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+                            }
+                        }
+                    }
+                    Surface(color = panel, shape = RoundedCornerShape(15.dp)) {
+                        Column(Modifier.padding(15.dp)) {
+                            Text("SPIDER X VPN", fontWeight = FontWeight.Bold)
+                            Text("Version 1.0.0 · VPN engine not yet integrated", color = muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle("INSTALLATION ID")
+                    OutlinedTextField(
+                        value = installationId, onValueChange = {}, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("ID") }, readOnly = true, singleLine = true,
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("SPIDER X ID", installationId))
+                                android.widget.Toast.makeText(context, "ID copied", android.widget.Toast.LENGTH_SHORT).show()
+                            }) { Icon(Icons.Default.ContentCopy, contentDescription = "Copy ID") }
+                        }
+                    )
+                }
+            }
+            if (type == "MITM") item {
                 Surface(color = panel, shape = RoundedCornerShape(15.dp)) {
-                    Column(Modifier.padding(15.dp)) {
-                        Text("SPIDER X VPN", fontWeight = FontWeight.Bold)
-                        Text("Version 1.0.0 · VPN engine not yet integrated", color = muted, fontSize = 10.sp)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("MITM · Auto profile", fontWeight = FontWeight.SemiBold)
+                        Text("Profile selected. Traffic interception or certificate manipulation is not enabled or implemented.", color = muted, fontSize = 11.sp)
+                        Text("This build has no VPN backend; this option is a UI profile only.", color = muted, fontSize = 10.sp)
                     }
                 }
             }
@@ -466,13 +513,13 @@ private fun openLink(context: Context, url: String) {
 }
  
 @Composable
-private fun AnimatedBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
-    val items = listOf(
-        Triple(Tab.Connect, "Connect", Icons.Default.Shield),
-        Triple(Tab.Servers, "Servers", Icons.Default.Public),
-        Triple(Tab.Stats, "Stats", Icons.Default.Leaderboard),
-        Triple(Tab.Settings, "Settings", Icons.Default.Settings)
-    )
+private fun AnimatedBottomBar(tab: Tab, showServers: Boolean, onSelect: (Tab) -> Unit) {
+    val items = buildList {
+        add(Triple(Tab.Connect, "Connect", Icons.Default.Shield))
+        if (showServers) add(Triple(Tab.Servers, "Servers", Icons.Default.Public))
+        add(Triple(Tab.Stats, "Stats", Icons.Default.Leaderboard))
+        add(Triple(Tab.Settings, "Settings", Icons.Default.Settings))
+    }
     val selectedIndex = items.indexOfFirst { it.first == tab }.coerceAtLeast(0)
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(64.dp),
@@ -498,7 +545,7 @@ private fun AnimatedBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
                         Modifier.weight(1f).fillMaxHeight()
                             .clip(RoundedCornerShape(32.dp))
                             .clickable { onSelect(destination) }
-                            .padding(horizontal = 5.dp),
+                            .padding(horizontal = 1.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -509,7 +556,7 @@ private fun AnimatedBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
                         )
                         if (selected) {
                             Spacer(Modifier.width(6.dp))
-                            Text(label, color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(label, color = MaterialTheme.colorScheme.onPrimary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
