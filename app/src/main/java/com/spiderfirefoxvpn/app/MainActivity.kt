@@ -143,7 +143,7 @@ private fun SpiderApp() {
                             notice = "Auto selected the lowest sample ping location."
                         },
                         onTheme = { dark = !dark; prefs.edit().putBoolean("dark_theme", dark).apply() },
-                        dark, { tab = Tab.Servers }, notice
+                        dark, { if (selectedType == "Custom") tab = Tab.Servers else notice = "Select Custom type to open the server list." }, notice
                     )
                     Tab.Servers -> ServersPage(
                         servers, selectedServer, search, favoritesOnly, favorites,
