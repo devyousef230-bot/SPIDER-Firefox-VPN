@@ -289,7 +289,6 @@ private fun ConnectPage(
             Spacer(Modifier.height(12.dp))
         }
     }
-}
 
 @Composable
 private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
