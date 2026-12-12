@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.UUID
 
 private val Mint = Color(0xFFA9DCD5)
@@ -95,6 +96,7 @@ private fun SpiderApp() {
     var search by remember { mutableStateOf("") }
     var favoritesOnly by remember { mutableStateOf(false) }
     val favorites = remember { mutableStateListOf("Germany", "Japan") }
+    val importedConfigs = remember { mutableStateListOf<String>() }
     var notice by remember { mutableStateOf("VPN engine is not configured in this build.") }
     val servers = remember { listOf(
         Server("Germany", "Frankfurt", "🇩🇪", 42), Server("Netherlands", "Amsterdam", "🇳🇱", 51),
@@ -146,10 +148,20 @@ private fun SpiderApp() {
                         dark, { if (selectedType == "Custom") tab = Tab.Servers else notice = "Select Custom type to open the server list." }, notice
                     )
                     Tab.Servers -> ServersPage(
-                        servers, selectedServer, search, favoritesOnly, favorites,
+                        servers, selectedServer, search, favoritesOnly, favorites, importedConfigs,
                         { search = it }, { favoritesOnly = it },
                         { if (it in favorites) favorites.remove(it) else favorites.add(it) },
-                        { selectedServer = it; tab = Tab.Connect }
+                        { selectedServer = it; tab = Tab.Connect },
+                        {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                            if (clipText.isNotBlank()) importedConfigs.add(clipText) else notice = "Clipboard is empty."
+                        },
+                        {
+                            GmsBarcodeScanning.getClient(context).startScan()
+                                .addOnSuccessListener { barcode -> barcode.rawValue?.trim()?.takeIf { it.isNotBlank() }?.let(importedConfigs::add) }
+                                .addOnFailureListener { notice = "QR scan cancelled or unavailable." }
+                        }
                     )
                     Tab.Stats -> StatsPage()
                     Tab.Settings -> SettingsPage(
@@ -265,7 +277,7 @@ private fun ConnectPage(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 InfoCard("Download", "Unavailable", Icons.Default.ArrowDownward, Modifier.weight(1f))
                 InfoCard("Upload", "Unavailable", Icons.Default.ArrowUpward, Modifier.weight(1f))
             }
@@ -292,15 +304,15 @@ private fun ConnectPage(
 
 @Composable
 private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("— B/s", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                Text("Traffic unavailable", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f), fontSize = 9.sp, maxLines = 1)
+    Surface(modifier.height(112.dp), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("— B/s", fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                Text("Traffic unavailable", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .58f), fontSize = 10.sp, maxLines = 1)
             }
-            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
+            Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(25.dp))
             }
         }
     }
@@ -308,8 +320,9 @@ private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.gra
 
 @Composable
 private fun ServersPage(
-    servers: List<Server>, selected: String, search: String, favoriteOnly: Boolean, favorites: List<String>,
-    onSearch: (String) -> Unit, onFavoriteOnly: (Boolean) -> Unit, onFavorite: (String) -> Unit, onSelect: (String) -> Unit
+    servers: List<Server>, selected: String, search: String, favoriteOnly: Boolean, favorites: List<String>, importedConfigs: List<String>,
+    onSearch: (String) -> Unit, onFavoriteOnly: (Boolean) -> Unit, onFavorite: (String) -> Unit, onSelect: (String) -> Unit,
+    onPasteConfig: () -> Unit, onScanQr: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Header("Servers")
@@ -317,6 +330,19 @@ private fun ServersPage(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Sample locations · not verified endpoints", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
             FilterChip(favoriteOnly, { onFavoriteOnly(!favoriteOnly) }, label = { Text("Favorites") })
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onPasteConfig, modifier = Modifier.weight(1f)) { Icon(Icons.Default.ContentPaste, null); Spacer(Modifier.width(6.dp)); Text("Paste config", maxLines = 1) }
+            OutlinedButton(onClick = onScanQr, modifier = Modifier.weight(1f)) { Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(6.dp)); Text("Scan QR", maxLines = 1) }
+        }
+        if (importedConfigs.isNotEmpty()) {
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Imported configurations (" + importedConfigs.size + ")", fontWeight = FontWeight.SemiBold)
+                    importedConfigs.forEachIndexed { index, config -> Text("Config " + (index + 1) + ": " + config.take(48), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), maxLines = 1) }
+                    Text("Saved for display only; no VPN profile parser or tunnel is connected yet.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+                }
+            }
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             val filtered = servers.filter { it.country.contains(search, true) || it.city.contains(search, true) }.filter { !favoriteOnly || it.country in favorites }
@@ -429,16 +455,12 @@ private fun SettingsPage(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle("LINKS")
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(Modifier.size(52.dp).clickable { openLink(context, "https://t.me/SPiDER_VPN1") }, color = panel, shape = CircleShape) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
-                            }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(Modifier.weight(1f).height(68.dp).clickable { openLink(context, "https://t.me/SPiDER_VPN1") }, color = panel, shape = RoundedCornerShape(18.dp)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Send, contentDescription = "Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(29.dp)) }
                         }
-                        Surface(Modifier.size(52.dp).clickable { openLink(context, "https://github.com/amirh00sain/x-vpn") }, color = panel, shape = CircleShape) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Code, contentDescription = "GitHub", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
-                            }
+                        Surface(Modifier.weight(1f).height(68.dp).clickable { openLink(context, "https://github.com/amirh00sain/x-vpn") }, color = panel, shape = RoundedCornerShape(18.dp)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Code, contentDescription = "GitHub", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(29.dp)) }
                         }
                     }
                     Surface(color = panel, shape = RoundedCornerShape(15.dp)) {
